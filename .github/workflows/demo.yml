@@ -1,0 +1,62 @@
+name: Image gate demo
+run-name: ${{ inputs.scenario || 'approved' }} image demo
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: The denied run should fail before Docker starts
+        type: choice
+        required: true
+        default: approved
+        options: [approved, denied, exception]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  gate:
+    if: inputs.scenario != 'exception'
+    uses: Franklin-Cloud-Portfolio/container-image-security-gate/.github/workflows/image-gate.yml@a43b04010f005bc5c11cb84b68a6a15fe0e14b74
+    with:
+      dockerfile: ${{ inputs.scenario == 'denied' && 'Dockerfile.denied' || 'Dockerfile' }}
+
+  build:
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - name: Build from the verified digest only
+        env:
+          IMAGES: ${{ needs.gate.outputs.images }}
+        run: |
+          set -euo pipefail
+          base=$(jq -er 'select(type == "object" and length == 1) | .["ghcr.io/astral-sh/uv:0.8.22"] | strings' <<< "$IMAGES")
+          [[ "$base" =~ ^ghcr\.io/astral-sh/uv@sha256:[0-9a-f]{64}$ ]] || exit 1
+          printf 'FROM %s\nLABEL demo.base="%s"\n' "$base" "$base" | docker build -t gate-demo:local -
+          actual=$(docker image inspect --format '{{ index .Config.Labels "demo.base" }}' gate-demo:local)
+          test "$actual" = "$base"
+          echo "Built locally from $base" >> "$GITHUB_STEP_SUMMARY"
+
+  exception:
+    if: inputs.scenario == 'exception' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: Franklin-Cloud-Portfolio/container-image-security-gate
+          ref: ca27d76bedd20052edf929f234844ce1d735dead
+          path: checker
+          persist-credentials: false
+      - name: Exercise an isolated exception with synthetic metadata
+        run: |
+          python3 -I exception_demo.py checker
+          echo 'Offline policy test passed. No live exception issued.' >> "$GITHUB_STEP_SUMMARY"
