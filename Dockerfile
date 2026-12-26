@@ -1,1 +1,1 @@
-FROM ghcr.io/astral-sh/uv:0.8.22
+FROM ghcr.io/astral-sh/uv:0.14.0

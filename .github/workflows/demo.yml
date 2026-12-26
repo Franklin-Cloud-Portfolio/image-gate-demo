@@ -34,7 +34,7 @@ jobs:
           IMAGES: ${{ needs.gate.outputs.images }}
         run: |
           set -euo pipefail
-          base=$(jq -er 'select(type == "object" and length == 1) | .["ghcr.io/astral-sh/uv:0.8.22"] | strings' <<< "$IMAGES")
+          base=$(jq -er 'select(type == "object" and length == 1) | .["ghcr.io/astral-sh/uv:0.14.0"] | strings' <<< "$IMAGES")
           [[ "$base" =~ ^ghcr\.io/astral-sh/uv@sha256:[0-9a-f]{64}$ ]] || exit 1
           printf 'FROM %s\nLABEL demo.base="%s"\n' "$base" "$base" | docker build -t gate-demo:local -
           actual=$(docker image inspect --format '{{ index .Config.Labels "demo.base" }}' gate-demo:local)
